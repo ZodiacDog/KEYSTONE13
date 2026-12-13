@@ -1,0 +1,16 @@
+KEYSTONE13
+Copyright (c) 2026 Michael L. McKnight (ML), ML Innovations Research Lab. MIT License (see LICENSE).
+Contributor: Korg (AI assistant).
+
+Third-party material included:
+
+1. rust/src/hmac.rs (SHA-256, HMAC-SHA256) and rust/src/crc32.rs (CRC-32) are vendored from FLUX 2.1
+   (https://github.com/ZodiacDog/FLUX), Copyright (c) 2025-2026 Michael L. McKnight (ML),
+   ML Innovations Research Lab, licensed under the Apache License, Version 2.0
+   (http://www.apache.org/licenses/LICENSE-2.0). Changes: crate paths adjusted.
+
+2. tests/vectors/flux_golden.json is copied unchanged from FLUX 2.1 (vectors/golden.json), same author,
+   Apache License, Version 2.0.
+
+The FLUX 2.1 wire format implemented in python/keystone13/flux.py and rust/src/flux.rs follows the FLUX
+specification (docs/WIRE_FORMAT.md in the FLUX repository).

@@ -1,0 +1,137 @@
+# ═══════════════════════════════════════════════════════════════
+# KEYSTONE13 · l2_gate.scrawl - Layer 2 statistical gate on scaled metrics · SCRAWL (ROSETTA v1.4.0)
+#
+# Inputs: R1 = zt_max        largest |robust z| of mean/std/range/rms,
+#                              in tenths (47 = 4.7), capped at 255
+#         R2 = z_limit_t     policy limit in tenths (default 50 = 5.0)
+#         R3 = spike_t       largest in-block outlier |robust z|, tenths
+#         R4 = spike_limit_t policy limit in tenths (default 120 = 12.0)
+#         R5 = std_pct       block std as % of the baseline median, cap 255
+#         R6 = collapse_pct  variance-collapse floor in % (default 25)
+#         each 0-255
+# yields R10 = anomaly (0/1)
+#        R11 = reason mask: 1 z-score over limit, 2 outlier spike,
+#              4 variance collapse (std_pct below the floor)
+# Comparisons are countdown loops (SCRAWL has no subtract).
+# This copy sets R1..R6 = 72, 50, 31, 120, 18, 25; it yields [1, 5].
+#
+# Inputs are set by the host as compare-and-swap lines between
+# '# @inputs-begin' and '# @inputs-end' (SCRAWL has no immediate
+# load). scrawl/check_scrawl.py renders that block for every input
+# in its domain, runs the program on the rosetta 1.4.0 VM and checks
+# the yields against python/keystone13/decisions.py and the Rust
+# binary (rust/src/decisions.rs, `keystone13-rs policy-table`).
+#
+# Author: Michael L. McKnight (ML) · ML Innovations Research Lab
+# Contributor: Korg (AI assistant) · MIT License
+# ═══════════════════════════════════════════════════════════════
+
+# @policy inputs=R1,R2,R3,R4,R5,R6 output=R10,R11
+
+# @inputs-begin
+R9 = state.compare_and_swap(R1, expected=0, new=72)
+R9 = state.compare_and_swap(R2, expected=0, new=50)
+R9 = state.compare_and_swap(R3, expected=0, new=31)
+R9 = state.compare_and_swap(R4, expected=0, new=120)
+R9 = state.compare_and_swap(R5, expected=0, new=18)
+R9 = state.compare_and_swap(R6, expected=0, new=25)
+# @inputs-end
+
+# zscore: R31 = 1 when R1 > R2
+state.store(addr=40, R1)
+state.store(addr=41, R2)
+zscore_loop:
+if R41: goto zscore_step else: goto zscore_done
+zscore_step:
+if R40: goto zscore_dec else: goto spike
+zscore_dec:
+loop R40: goto zscore_a
+zscore_a:
+loop R41: goto zscore_b
+zscore_b:
+if R0: goto zscore_loop else: goto zscore_loop
+zscore_done:
+if R40: goto zscore_yes else: goto spike
+zscore_yes:
+R9 = state.compare_and_swap(R31, expected=0, new=1)
+
+spike:
+# spike: R32 = 1 when R3 > R4
+state.store(addr=42, R3)
+state.store(addr=43, R4)
+spike_loop:
+if R43: goto spike_step else: goto spike_done
+spike_step:
+if R42: goto spike_dec else: goto collapse
+spike_dec:
+loop R42: goto spike_a
+spike_a:
+loop R43: goto spike_b
+spike_b:
+if R0: goto spike_loop else: goto spike_loop
+spike_done:
+if R42: goto spike_yes else: goto collapse
+spike_yes:
+R9 = state.compare_and_swap(R32, expected=0, new=1)
+
+collapse:
+# collapse: R33 = 1 when R6 > R5
+state.store(addr=44, R6)
+state.store(addr=45, R5)
+collapse_loop:
+if R45: goto collapse_step else: goto collapse_done
+collapse_step:
+if R44: goto collapse_dec else: goto combine
+collapse_dec:
+loop R44: goto collapse_a
+collapse_a:
+loop R45: goto collapse_b
+collapse_b:
+if R0: goto collapse_loop else: goto collapse_loop
+collapse_done:
+if R44: goto collapse_yes else: goto combine
+collapse_yes:
+R9 = state.compare_and_swap(R33, expected=0, new=1)
+
+combine:
+if R31: goto z1 else: goto z0
+z0:
+if R32: goto z0s1 else: goto z0s0
+z0s0:
+if R33: goto mask4 else: goto emit
+z0s1:
+if R33: goto mask6 else: goto mask2
+z1:
+if R32: goto z1s1 else: goto z1s0
+z1s0:
+if R33: goto mask5 else: goto mask1
+z1s1:
+if R33: goto mask7 else: goto mask3
+
+mask1:
+R9 = state.compare_and_swap(R11, expected=0, new=1)
+if R0: goto anomaly else: goto anomaly
+mask2:
+R9 = state.compare_and_swap(R11, expected=0, new=2)
+if R0: goto anomaly else: goto anomaly
+mask3:
+R9 = state.compare_and_swap(R11, expected=0, new=3)
+if R0: goto anomaly else: goto anomaly
+mask4:
+R9 = state.compare_and_swap(R11, expected=0, new=4)
+if R0: goto anomaly else: goto anomaly
+mask5:
+R9 = state.compare_and_swap(R11, expected=0, new=5)
+if R0: goto anomaly else: goto anomaly
+mask6:
+R9 = state.compare_and_swap(R11, expected=0, new=6)
+if R0: goto anomaly else: goto anomaly
+mask7:
+R9 = state.compare_and_swap(R11, expected=0, new=7)
+
+anomaly:
+R9 = state.compare_and_swap(R10, expected=0, new=1)
+emit:
+yield R10
+yield R11
+halt

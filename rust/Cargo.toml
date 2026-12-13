@@ -1,0 +1,27 @@
+[package]
+name = "keystone13"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.70"
+description = "KEYSTONE13: three-layer data verification (numeric, statistical, HMAC-SHA256 provenance) with KAGAMI editorial verdicts. Zero crate dependencies."
+license = "MIT"
+authors = ["Michael L. McKnight (ML), ML Innovations Research Lab <ml.innovation.research.lab@gmail.com>", "Korg (AI assistant, contributor)"]
+readme = "../README.md"
+keywords = ["integrity", "hmac", "merkle", "anomaly-detection", "model-collapse"]
+categories = ["cryptography", "science"]
+
+[lib]
+name = "keystone13"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "keystone13-rs"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

@@ -1,0 +1,77 @@
+# ═══════════════════════════════════════════════════════════════
+# KEYSTONE13 · kagami_verdict.scrawl - KAGAMI editorial verdict matrix · SCRAWL (ROSETTA v1.4.0)
+#
+# Inputs: R1 = numeric fault  (Layer 1: NaN/Inf/bounds/dimension/empty/constant)
+#         R2 = sequence fault (Layer 1: index/generation/timestamp order)
+#         R3 = crypto fault   (Layer 3: hash/link/HMAC/policy lock/head)
+#         R4 = statistical    (Layer 2: MAD z-score/spike/variance collapse)
+#         R5 = trend          (multi-generation variance decay)
+#         each 0 (pass) or 1 (fail)
+# yields R10 = verdict: 0 VERIFIED, 1 CORRUPTED_NUMERIC, 2 TAMPERED_CRYPTO,
+#   3 DRIFT_OR_POISONED, 4 COLLAPSE_WARNING, 5 CRITICAL_MULTI_LAYER.
+# Layer 1 counts as failed when R1 = 1, or when R2 = 1 and R3 = 0 (an
+# ordering fault inside a correctly signed chain). An ordering fault
+# with a crypto fault is provenance tampering (blocks dropped/moved).
+# Two or more failed layers (Layer 1, Layer 2, Layer 3) is CRITICAL.
+# This copy sets R1..R5 = 0, 0, 0, 1, 0; it yields [3].
+#
+# Inputs are set by the host as compare-and-swap lines between
+# '# @inputs-begin' and '# @inputs-end' (SCRAWL has no immediate
+# load). scrawl/check_scrawl.py renders that block for every input
+# in its domain, runs the program on the rosetta 1.4.0 VM and checks
+# the yields against python/keystone13/decisions.py and the Rust
+# binary (rust/src/decisions.rs, `keystone13-rs policy-table`).
+#
+# Author: Michael L. McKnight (ML) · ML Innovations Research Lab
+# Contributor: Korg (AI assistant) · MIT License
+# ═══════════════════════════════════════════════════════════════
+
+# @policy inputs=R1,R2,R3,R4,R5 output=R10
+
+# @inputs-begin
+R9 = state.compare_and_swap(R4, expected=0, new=1)
+# @inputs-end
+
+if R1: goto layer1_failed else: goto check_sequence
+check_sequence:
+if R2: goto sequence_fault else: goto layer1_ok
+sequence_fault:
+if R3: goto layer1_ok else: goto layer1_failed
+
+layer1_failed:
+if R3: goto critical else: goto layer1_stats
+layer1_stats:
+if R4: goto critical else: goto corrupted
+
+layer1_ok:
+if R3: goto crypto_failed else: goto crypto_ok
+crypto_failed:
+if R4: goto critical else: goto tampered
+crypto_ok:
+if R4: goto drift else: goto trend
+trend:
+if R5: goto collapse else: goto verified
+
+verified:
+yield R10
+halt
+corrupted:
+R9 = state.compare_and_swap(R10, expected=0, new=1)
+yield R10
+halt
+tampered:
+R9 = state.compare_and_swap(R10, expected=0, new=2)
+yield R10
+halt
+drift:
+R9 = state.compare_and_swap(R10, expected=0, new=3)
+yield R10
+halt
+collapse:
+R9 = state.compare_and_swap(R10, expected=0, new=4)
+yield R10
+halt
+critical:
+R9 = state.compare_and_swap(R10, expected=0, new=5)
+yield R10
+halt

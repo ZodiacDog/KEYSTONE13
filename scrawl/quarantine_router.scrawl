@@ -1,0 +1,116 @@
+# ═══════════════════════════════════════════════════════════════
+# KEYSTONE13 · quarantine_router.scrawl - tier escalation and quarantine routing · SCRAWL (ROSETTA v1.4.0)
+#
+# Inputs: R1 = verdict (0-5, from kagami_verdict.scrawl)
+#         R2 = consecutive strikes before this block (0-3)
+#         R3 = policy strike limit (quarantine_strikes, 1-3)
+# yields R10 = action (0 ACCEPT, 1 ACCEPT_MONITOR, 2 QUARANTINE,
+#                      3 REJECT, 4 HALT)
+#        R11 = strikes after this block (0-3)
+#        R12 = tier (0 NORMAL, 1 ELEVATED, 2 LOCKDOWN)
+# VERIFIED resets strikes. COLLAPSE_WARNING is accepted under
+# monitoring without a strike. TAMPERED_CRYPTO and CRITICAL halt at
+# once. DRIFT is quarantined and CORRUPTED rejected, each adding a
+# strike (capped at 3); reaching the limit halts ingestion.
+# This copy sets R1..R3 = 3, 0, 3; it yields [2, 1, 1].
+#
+# Inputs are set by the host as compare-and-swap lines between
+# '# @inputs-begin' and '# @inputs-end' (SCRAWL has no immediate
+# load). scrawl/check_scrawl.py renders that block for every input
+# in its domain, runs the program on the rosetta 1.4.0 VM and checks
+# the yields against python/keystone13/decisions.py and the Rust
+# binary (rust/src/decisions.rs, `keystone13-rs policy-table`).
+#
+# Author: Michael L. McKnight (ML) · ML Innovations Research Lab
+# Contributor: Korg (AI assistant) · MIT License
+# ═══════════════════════════════════════════════════════════════
+
+# @policy inputs=R1,R2,R3 output=R10,R11,R12
+
+# @inputs-begin
+R9 = state.compare_and_swap(R1, expected=0, new=3)
+R9 = state.compare_and_swap(R3, expected=0, new=3)
+# @inputs-end
+
+state.store(addr=20, R1)
+if R20: goto not_verified else: goto emit
+not_verified:
+loop R20: goto verdict_2plus
+if R0: goto add_strike else: goto add_strike
+verdict_2plus:
+loop R20: goto verdict_3plus
+if R0: goto add_strike else: goto add_strike
+verdict_3plus:
+loop R20: goto verdict_4plus
+if R0: goto add_strike else: goto add_strike
+verdict_4plus:
+loop R20: goto add_strike
+
+# verdict 4 COLLAPSE_WARNING: monitor, strikes unchanged, tier = strikes > 0
+R9 = state.compare_and_swap(R10, expected=0, new=1)
+state.store(addr=11, R2)
+if R2: goto tier_elevated else: goto emit
+
+add_strike:
+state.store(addr=21, R2)
+if R21: goto strikes_nonzero else: goto strikes_one
+strikes_one:
+R9 = state.compare_and_swap(R11, expected=0, new=1)
+if R0: goto halt_check else: goto halt_check
+strikes_nonzero:
+loop R21: goto strikes_three
+R9 = state.compare_and_swap(R11, expected=0, new=2)
+if R0: goto halt_check else: goto halt_check
+strikes_three:
+R9 = state.compare_and_swap(R11, expected=0, new=3)
+
+halt_check:
+state.store(addr=22, R1)
+loop R22: goto hc_2plus
+if R0: goto limit_check else: goto limit_check
+hc_2plus:
+loop R22: goto hc_3plus
+if R0: goto stop_ingest else: goto stop_ingest
+hc_3plus:
+loop R22: goto hc_4plus
+if R0: goto limit_check else: goto limit_check
+hc_4plus:
+if R0: goto stop_ingest else: goto stop_ingest
+
+# halt when strikes (R11) >= limit (R3), i.e. unless limit > strikes
+limit_check:
+state.store(addr=23, R3)
+state.store(addr=24, R11)
+cmp:
+if R24: goto cmp_step else: goto strikes_done
+cmp_step:
+if R23: goto cmp_dec else: goto stop_ingest
+cmp_dec:
+loop R23: goto cmp_a
+cmp_a:
+loop R24: goto cmp_b
+cmp_b:
+if R0: goto cmp else: goto cmp
+strikes_done:
+if R23: goto route else: goto stop_ingest
+
+route:
+state.store(addr=25, R1)
+loop R25: goto route_2plus
+R9 = state.compare_and_swap(R10, expected=0, new=3)
+if R0: goto tier_elevated else: goto tier_elevated
+route_2plus:
+R9 = state.compare_and_swap(R10, expected=0, new=2)
+tier_elevated:
+R9 = state.compare_and_swap(R12, expected=0, new=1)
+if R0: goto emit else: goto emit
+
+stop_ingest:
+R9 = state.compare_and_swap(R10, expected=0, new=4)
+R9 = state.compare_and_swap(R12, expected=0, new=2)
+
+emit:
+yield R10
+yield R11
+yield R12
+halt
