@@ -1,0 +1,148 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**", "fix/**"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 9 * * 1"   # weekly, so toolchain drift shows up even without commits
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCRAWL_TAG: v1.4.0
+
+jobs:
+  python:
+    # Stdlib-only package: ruff, mypy --strict, pytest (Hypothesis properties, adversarial suite, FLUX
+    # golden vectors) with a 90% coverage floor. The Rust cdylib is built so the native-backend tests run.
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: ruff
+        run: ruff check .
+      - name: mypy
+        run: mypy python/keystone13 scripts scrawl/check_scrawl.py benchmarks examples
+      - name: Build the Rust shared library (native backend)
+        run: cargo build --locked --release --manifest-path rust/Cargo.toml
+      - name: pytest + coverage (floor 90%)
+        env:
+          K13_NATIVE_LIB: ${{ github.workspace }}/rust/target/release/libkeystone13.so
+        run: |
+          python -c "from keystone13 import native; assert native.available(), native.load_error()"
+          python -m pytest -q --cov --cov-report=term-missing --cov-fail-under=90
+      - name: Pure-Python run (no accelerator)
+        env:
+          K13_NO_NATIVE: "1"
+        run: python -m pytest -q -p no:cacheprovider
+      - name: Self-test, example and CLI smoke test
+        run: |
+          keystone13 selftest
+          python examples/quickstart.py
+          keystone13 demo --scenario mixed --chain demo.k13
+          python -c "print(bytes((13 + i * 13) & 255 for i in range(32)).hex())" > demo.key
+          keystone13 audit --chain demo.k13 --key-file demo.key --format text || test $? -eq 3
+
+  rust:
+    name: Rust (test, clippy, release build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Rust (stable, clippy)
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          cargo --version
+      - name: cargo test (unit, adversarial, FLUX golden vectors)
+        run: cargo test --locked
+      - name: cargo clippy (warnings are errors)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Release build and self-test
+        run: |
+          cargo build --locked --release
+          ./target/release/keystone13-rs selftest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keystone13-rs
+          path: |
+            rust/target/release/keystone13-rs
+            rust/target/release/libkeystone13.so
+          if-no-files-found: error
+
+  scrawl-parity:
+    # The real rosetta 1.4.0: compile, round trip and committed frames for the three decision programs,
+    # 720 domain cases agreeing with Python and Rust; then the full cross-language parity run (which also
+    # replays every real decision from the parity chains on the VM) and the cross-language tests.
+    name: SCRAWL + cross-language parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: rust
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install rosetta from the SCRAWL tag
+        run: cargo install --locked --git https://github.com/ZodiacDog/SCRAWL-v1.1 --tag "$SCRAWL_TAG" --bin rosetta
+      - uses: actions/download-artifact@v4
+        with:
+          name: keystone13-rs
+          path: bin
+      - name: Install
+        run: |
+          chmod +x bin/keystone13-rs
+          python -m pip install -e ".[dev]"
+      - name: Three-way SCRAWL check
+        run: |
+          rosetta --version
+          python scrawl/check_scrawl.py --rust bin/keystone13-rs
+      - name: Parity (chains, reports, attacked chains, envelopes, summaries, SCRAWL replay)
+        run: python scripts/parity.py --rust bin/keystone13-rs
+      - name: Cross-language tests with keystone13-rs required
+        env:
+          K13_REQUIRE_TOOLS: "1"
+          K13_RS: ${{ github.workspace }}/bin/keystone13-rs
+          K13_NATIVE_LIB: ${{ github.workspace }}/bin/libkeystone13.so
+        run: python -m pytest -q tests/test_cross_language.py tests/test_stats_codec.py
+      - name: Benchmark smoke run (numbers not committed)
+        env:
+          K13_NATIVE_LIB: ${{ github.workspace }}/bin/libkeystone13.so
+        run: keystone13 benchmark --blocks 300 --dim 64 --repeat 1 --rust bin/keystone13-rs
+
+  code-cleaner:
+    # Our own static analyzer; fails the build on any Proven Bug.
+    name: Code Cleaner (bug hunt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install Code Cleaner
+        run: python -m pip install "git+https://github.com/ZodiacDog/Code-Cleaner"
+      - name: Hunt
+        run: code-cleaner hunt python scrawl scripts benchmarks tests rust/src rust/tests --fail-on proven
