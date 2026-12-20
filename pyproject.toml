@@ -9,7 +9,7 @@ description = "KEYSTONE13: three-layer data verification (numeric, statistical, 
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-authors = [{ name = "Michael L. McKnight (ML), ML Innovations Research Lab", email = "ml.innovation.research.lab@gmail.com" }]
+authors = [{ name = "Michael L. McKnight (ML), ML Innovations Research Lab", email = "ml.innovations.research.lab@gmail.com" }]
 keywords = ["data-integrity", "hmac", "merkle", "model-collapse", "anomaly-detection", "flux", "scrawl"]
 classifiers = [
   "Programming Language :: Python :: 3",
